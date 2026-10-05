@@ -182,12 +182,14 @@ fn keyboard_listener(_: *wl.Keyboard, event: wl.Keyboard.Event, seat: *Seat) voi
                 .Escape => {
                     lock.password.clear();
                     lock.set_color(.init);
+                    lock.password_changed();
                     return;
                 },
                 .u => {
                     if (ctrl_active(xkb_state)) {
                         lock.password.clear();
                         lock.set_color(.init);
+                        lock.password_changed();
                         return;
                     }
                 },
@@ -202,6 +204,7 @@ fn keyboard_listener(_: *wl.Keyboard, event: wl.Keyboard.Event, seat: *Seat) voi
                     if (lock.password.buffer.len == 0) {
                         lock.set_color(.init);
                     }
+                    lock.password_changed();
                     return;
                 },
                 else => {},
@@ -216,6 +219,7 @@ fn keyboard_listener(_: *wl.Keyboard, event: wl.Keyboard.Event, seat: *Seat) voi
                 }
             }
             lock.password.grow(delta) catch log.err("password exceeds 1024 byte limit", .{});
+            if (delta > 0) lock.password_changed();
         },
         .repeat_info => {},
     }
