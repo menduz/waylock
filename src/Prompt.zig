@@ -237,7 +237,7 @@ fn load_font(prompt: *Prompt, scale: i32) !*fcft.Font {
 
     var names = [_][*:0]const u8{ prompt.options.font.ptr, fallback_font };
     var attributes: [16]u8 = undefined;
-    const dpi = try fmt.bufPrintZ(&attributes, "dpi={d}", .{96 * scale});
+    const dpi = try fmt.bufPrintSentinel(&attributes, "dpi={d}", .{96 * scale}, 0);
 
     const font = try fcft.Font.fromName(&names, dpi.ptr);
     prompt.font = font;

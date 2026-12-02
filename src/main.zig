@@ -113,7 +113,7 @@ pub fn main(init: process.Init) error{ OutOfMemory, Unexpected }!void {
     }
     if (result.flags.@"input-alt-color") |raw| options.input_alt_color = parse_color(raw);
     if (result.flags.@"fail-color") |raw| options.fail_color = parse_color(raw);
-    if (result.flags.font) |raw| options.prompt.font = try arena.dupeZ(u8, raw);
+    if (result.flags.font) |raw| options.prompt.font = try arena.dupeSentinel(u8, raw, 0);
     if (result.flags.@"text-color") |raw| options.prompt.text_color = parse_color(raw);
 
     Lock.run(io, init.gpa, options);

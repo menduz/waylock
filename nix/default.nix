@@ -19,7 +19,8 @@
   lib,
   callPackage,
   stdenv,
-  zig_0_16,
+  # Zig 0.17.1. mzde gives the Zig of kwm, so the system builds one Zig.
+  waylockZig ? callPackage ./zig.nix { },
   pkg-config,
   scdoc,
   wayland,
@@ -33,7 +34,7 @@
   version ? "0-unstable",
 }:
 let
-  zigSystemDeps = callPackage ./zig-system-deps.nix { };
+  zigSystemDeps = callPackage ./zig-system-deps.nix { zig = waylockZig; };
 
   # The files of the build. A change of the Nix files does not build waylock
   # again.
@@ -59,7 +60,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   deps = zigSystemDeps {
     inherit (finalAttrs) pname version src;
-    hash = "sha256-3KV4mhxjqYocIWtdY6tg0A9njg25R5bL7/PPf2MvA1w=";
+    hash = "sha256-dc/e9hbdO6rTVVFqv0U9X5eH2oXCG6ZXqRN4v60l/R8=";
   };
 
   strictDeps = true;
@@ -68,7 +69,7 @@ stdenv.mkDerivation (finalAttrs: {
     pkg-config
     scdoc
     wayland-scanner
-    zig_0_16
+    waylockZig
   ];
 
   buildInputs = [
@@ -91,6 +92,9 @@ stdenv.mkDerivation (finalAttrs: {
     "-Dman-pages"
     "--system"
     "${finalAttrs.deps}"
+    # The official Zig does not find the dynamic linker of Nix in the sandbox,
+    # and the binary then has /lib/ld-musl-x86_64.so.1. Give it.
+    "-Ddynamic-linker=${stdenv.cc.bintools.dynamicLinker}"
   ];
 
   # `zig build test`, with the dependencies of the build.
@@ -98,6 +102,7 @@ stdenv.mkDerivation (finalAttrs: {
   zigCheckFlags = [
     "--system"
     "${finalAttrs.deps}"
+    "-Ddynamic-linker=${stdenv.cc.bintools.dynamicLinker}"
   ];
 
   meta = {
