@@ -21,6 +21,7 @@ const usage =
     \\
     \\  -fork-on-lock              Fork to the background after locking.
     \\  -ready-fd <fd>             Write a newline to fd after locking.
+    \\  -status-fd <fd>            Show the last line read from fd below the prompt.
     \\  -ignore-empty-password     Do not validate an empty password.
     \\
     \\  -init-color 0xRRGGBB       Set the initial color.
@@ -52,6 +53,7 @@ pub fn main(init: process.Init) error{ OutOfMemory, Unexpected }!void {
         .{ .name = "log-level", .kind = .arg },
         .{ .name = "fork-on-lock", .kind = .boolean },
         .{ .name = "ready-fd", .kind = .arg },
+        .{ .name = "status-fd", .kind = .arg },
         .{ .name = "ignore-empty-password", .kind = .boolean },
         .{ .name = "init-color", .kind = .arg },
         .{ .name = "input-color", .kind = .arg },
@@ -102,6 +104,12 @@ pub fn main(init: process.Init) error{ OutOfMemory, Unexpected }!void {
     };
     if (result.flags.@"ready-fd") |raw| {
         options.ready_fd = std.fmt.parseInt(posix.fd_t, raw, 10) catch {
+            log.err("invalid file descriptor '{s}'", .{raw});
+            process.exit(1);
+        };
+    }
+    if (result.flags.@"status-fd") |raw| {
+        options.status_fd = std.fmt.parseInt(posix.fd_t, raw, 10) catch {
             log.err("invalid file descriptor '{s}'", .{raw});
             process.exit(1);
         };

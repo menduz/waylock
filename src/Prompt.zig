@@ -25,6 +25,8 @@ const layout = @import("prompt_layout.zig");
 pub const Options = struct {
     font: [:0]const u8 = "Terminus:size=12",
     text_color: u24 = 0xffffff,
+    /// The status line blinks between text_color and this color.
+    dim_color: u24 = 0x808080,
 };
 
 const fallback_font = "monospace:size=12";
@@ -111,6 +113,12 @@ pub const State = struct {
     output_height: u31,
     scale: i32,
     codepoints: usize,
+    /// The code points of the status line. Empty when there is no status.
+    /// Each change of the status draws all prompts again, thus a pending
+    /// state never shows an old status.
+    status: []const u32 = &.{},
+    /// The status has text_color, else dim_color. Refer to status_line.zig.
+    status_bright: bool = true,
 };
 
 options: Options,
@@ -186,12 +194,19 @@ fn draw(prompt: *Prompt, state: State) !void {
     const line_run = try font.rasterizeTextRunUtf32(line, .default);
     defer line_run.destroy();
 
+    const status_run: ?*const fcft.TextRun = if (state.status.len > 0)
+        try font.rasterizeTextRunUtf32(state.status, .default)
+    else
+        null;
+    defer if (status_run) |run| run.destroy();
+
     const box = layout.box(
         state.output_width,
         state.output_height,
         state.scale,
         run_width(title_run),
         run_width(line_run),
+        if (status_run) |run| @max(1, run_width(run)) else 0,
         font.height,
     );
 
@@ -214,6 +229,13 @@ fn draw(prompt: *Prompt, state: State) !void {
     const color = pixman_color(prompt.options.text_color);
     try draw_run(buffer, font, title_run, &color, 0, 0);
     try draw_run(buffer, font, line_run, &color, 0, font.height);
+    if (status_run) |run| {
+        const status_color = pixman_color(if (state.status_bright)
+            prompt.options.text_color
+        else
+            prompt.options.dim_color);
+        try draw_run(buffer, font, run, &status_color, 0, 2 * font.height);
+    }
 
     prompt.subsurface.setPosition(box.x, box.y);
     prompt.surface.setBufferScale(state.scale);
@@ -294,4 +316,3 @@ fn pixman_color(rgb: u24) pixman.Color {
         .alpha = 0xffff,
     };
 }
-

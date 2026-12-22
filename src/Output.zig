@@ -77,6 +77,8 @@ pub fn render_prompt(output: *Output) void {
         .output_height = output.height,
         .scale = output.scale,
         .codepoints = output.lock.password.codepoints(),
+        .status = output.lock.status.text(),
+        .status_bright = output.lock.status_bright,
     });
 }
 

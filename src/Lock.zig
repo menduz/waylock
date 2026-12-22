@@ -25,6 +25,7 @@ const Output = @import("Output.zig");
 const Seat = @import("Seat.zig");
 const PasswordBuffer = @import("PasswordBuffer.zig");
 const Prompt = @import("Prompt.zig");
+const status_line = @import("status_line.zig");
 
 pub const Color = enum {
     init,
@@ -36,6 +37,8 @@ pub const Color = enum {
 pub const Options = struct {
     fork_on_lock: bool,
     ready_fd: ?posix.fd_t = null,
+    /// The prompt shows the last line of this file descriptor as the status.
+    status_fd: ?posix.fd_t = null,
     ignore_empty_password: bool,
     init_color: u24 = 0x002b36,
     input_color: u24 = 0x6c71c4,
@@ -76,7 +79,12 @@ ready_fd: ?posix.fd_t,
 ignore_empty_password: bool,
 prompt_options: Prompt.Options,
 
-pollfds: [2]posix.pollfd,
+pollfds: [3]posix.pollfd,
+
+/// The text from Options.status_fd. Refer to status_line.zig.
+status: status_line.Reader = .{},
+/// The color of the status blinks. Refer to status_line.bright().
+status_bright: bool = true,
 
 display: *wl.Display,
 compositor: ?*wl.Compositor = null,
@@ -125,6 +133,7 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
 
     const poll_wayland = 0;
     const poll_auth = 1;
+    const poll_status = 2;
 
     lock.pollfds[poll_wayland] = .{
         .fd = lock.display.getFd(),
@@ -133,6 +142,12 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
     };
     lock.pollfds[poll_auth] = .{
         .fd = lock.auth_connection.read_fd,
+        .events = posix.POLL.IN,
+        .revents = 0,
+    };
+    // poll() ignores a negative file descriptor.
+    lock.pollfds[poll_status] = .{
+        .fd = options.status_fd orelse -1,
         .events = posix.POLL.IN,
         .revents = 0,
     };
@@ -183,7 +198,12 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
     while (lock.state != .exiting) {
         lock.flush_wayland_and_prepare_read();
 
-        _ = posix.poll(&lock.pollfds, -1) catch |err| {
+        // While a status shows, poll() returns at each change of its color.
+        const timeout: i32 = if (lock.status.text().len > 0)
+            status_line.ms_to_next_change(Io.Clock.awake.now(lock.io).nanoseconds)
+        else
+            -1;
+        _ = posix.poll(&lock.pollfds, timeout) catch |err| {
             fatal("poll() failed: {s}", .{@errorName(err)});
         };
 
@@ -195,6 +215,9 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
         } else {
             lock.display.cancelRead();
         }
+
+        if (lock.pollfds[poll_status].revents != 0) lock.read_status(&lock.pollfds[poll_status]);
+        lock.blink_status();
 
         if (lock.pollfds[poll_auth].revents & posix.POLL.IN != 0) {
             var byte: [1]u8 = undefined;
@@ -441,6 +464,41 @@ fn send_password_to_auth(lock: *Lock) !void {
     const len_bytes: [4]u8 = @bitCast(@as(u32, @intCast(lock.password.buffer.len)));
     try writer.interface.writeAll(&len_bytes);
     try writer.interface.writeAll(lock.password.buffer);
+}
+
+/// Reads the status after poll() gave an event for its file descriptor. At the
+/// end of the file or after an error, the status goes and the file descriptor
+/// closes. An error here never stops the lock.
+fn read_status(lock: *Lock, pollfd: *posix.pollfd) void {
+    var bytes: [512]u8 = undefined;
+    const count = if (pollfd.revents & posix.POLL.IN != 0)
+        posix.read(pollfd.fd, &bytes) catch |err| err: {
+            log.err("failed to read the status: {s}", .{@errorName(err)});
+            break :err 0;
+        }
+    else
+        0;
+    if (count > 0) {
+        if (lock.status.feed(bytes[0..count])) lock.status_changed();
+        return;
+    }
+    _ = system.close(pollfd.fd);
+    pollfd.fd = -1;
+    if (lock.status.clear()) lock.status_changed();
+}
+
+/// Draws the prompts again when the color of the status changes.
+fn blink_status(lock: *Lock) void {
+    if (lock.status.text().len == 0) return;
+    const bright = status_line.bright(Io.Clock.awake.now(lock.io).nanoseconds);
+    if (bright == lock.status_bright) return;
+    lock.status_bright = bright;
+    lock.password_changed();
+}
+
+fn status_changed(lock: *Lock) void {
+    lock.status_bright = status_line.bright(Io.Clock.awake.now(lock.io).nanoseconds);
+    lock.password_changed();
 }
 
 /// Draws the prompt of each output with the new length of the password.

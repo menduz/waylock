@@ -40,6 +40,14 @@ unlocked.
 	close the _fd_. This is useful if a fork-less lock notification is needed;
 	for example, for integration with a service manager.
 
+*-status-fd* _fd_
+	Read lines of text from file descriptor _fd_ (a number) and show the
+	last complete line below the password prompt. The line blinks between
+	the text color and gray. An empty line removes it. At the end of the
+	file, the line goes and waylock closes the _fd_. For example, a program
+	can write each few seconds which programs prevent the sleep of the
+	computer.
+
 *-ignore-empty-password*
 	Do not submit empty passwords to PAM for validation when the Enter
 	key is pressed. Instead, do nothing. This may be useful if, for
