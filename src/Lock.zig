@@ -48,7 +48,6 @@ pub const Options = struct {
     prompt: Prompt.Options = .{},
     /// The rain of tmatrix behind the prompt. Refer to Matrix.zig.
     matrix: bool = false,
-    matrix_font: [:0]const u8 = Matrix.default_font,
 
     fn rgb(options: Options, color: Color) u24 {
         return switch (color) {
@@ -85,7 +84,6 @@ ready_fd: ?posix.fd_t,
 ignore_empty_password: bool,
 prompt_options: Prompt.Options,
 matrix: bool,
-matrix_font: [:0]const u8,
 /// The steps of the rain and the load of the CPUs, with -matrix.
 matrix_driver: Matrix.Driver = .{},
 
@@ -122,7 +120,6 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
         .ignore_empty_password = options.ignore_empty_password,
         .prompt_options = options.prompt,
         .matrix = options.matrix,
-        .matrix_font = options.matrix_font,
         .colors = .{ options.init_color, options.input_color, options.input_alt_color, options.fail_color },
         .pollfds = undefined,
         .display = wl.Display.connect(null) catch |err| {

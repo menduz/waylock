@@ -9,6 +9,9 @@
 //! the -init-color, and the box of the prompt shows the color of the state. Lock.zig has one Driver for all
 //! outputs: it gives the time of the next step and the load of the CPUs.
 //!
+//! The glyphs are bitmaps in waylock (rain_glyphs.zig): the rain uses no
+//! font.
+//!
 //! Rain has the drops and the cells, without Wayland objects or fonts. Each
 //! buffer keeps the cells that it shows, thus a frame draws only the cells
 //! that changed. A frame waits for the frame callback of the last frame, thus
@@ -33,7 +36,7 @@ const testing = std.testing;
 const wayland = @import("wayland");
 const wl = wayland.client.wl;
 const pixman = @import("pixman");
-const fcft = @import("fcft");
+const rain_glyphs = @import("rain_glyphs.zig");
 
 /// The steps of the rain in one second.
 pub const steps_per_second = 20;
@@ -42,27 +45,7 @@ const step_ns = std.time.ns_per_s / steps_per_second;
 /// of the kwm bar.
 const sample_ns = 1000 * std.time.ns_per_ms;
 
-/// The font of the rain: a monospace font with the half-width katakana in a
-/// half-width cell, thus the katakana and the digits make even columns.
-/// Unifont has all of them. Its glyphs have 16 pixels at 12 points and 96
-/// DPI, thus each scale gives sharp glyphs. "style=Regular" selects its
-/// OpenType file, which scales; the bitmap files have only 16 pixels.
-pub const default_font = "Unifont:style=Regular:size=12";
-const fallback_font = "monospace:size=12";
-
-/// The characters of the rain, as in the film: the half-width katakana
-/// (U+FF66 to U+FF9D), mirrored, then digits and some symbols.
-const katakana_first = 0xff66;
-const katakana_last = 0xff9d;
-/// The first `mirrored` characters of charset are mirrored.
-const mirrored = katakana_last - katakana_first + 1;
-const others = "0123456789Z:.\"=*+-<>|";
-const charset: [mirrored + others.len]u21 = blk: {
-    var chars: [mirrored + others.len]u21 = undefined;
-    for (0..mirrored) |i| chars[i] = katakana_first + i;
-    for (others, mirrored..) |c, i| chars[i] = c;
-    break :blk chars;
-};
+const charset = rain_glyphs.charset;
 
 /// The chance of a new drop in a free column in one step: from `spawn_idle`
 /// at load 0 to `spawn_busy` at load 1.
@@ -484,14 +467,12 @@ pub const State = struct {
 };
 
 gpa: mem.Allocator,
-font_name: [:0]const u8,
 shm: *wl.Shm,
 surface: *wl.Surface,
 subsurface: *wl.Subsurface,
-font: ?*fcft.Font = null,
-font_scale: i32 = 0,
-/// The glyph of each character of charset in `font`.
-glyphs: [charset.len]?Glyph = @splat(null),
+/// The a8 mask of each character of charset at `glyph_scale`.
+glyphs: [charset.len]?*pixman.Image = @splat(null),
+glyph_scale: i32 = 0,
 /// The solid fill of each shade, except none.
 fills: [4]?*pixman.Image = @splat(null),
 cell_width: i32 = 1,
@@ -512,7 +493,6 @@ failed: bool = false,
 pub fn init(
     matrix: *Matrix,
     gpa: mem.Allocator,
-    font_name: [:0]const u8,
     seed: u64,
     compositor: *wl.Compositor,
     subcompositor: *wl.Subcompositor,
@@ -533,7 +513,6 @@ pub fn init(
 
     matrix.* = .{
         .gpa = gpa,
-        .font_name = font_name,
         .shm = shm,
         .surface = surface,
         .subsurface = subsurface,
@@ -551,7 +530,6 @@ pub fn deinit(matrix: *Matrix) void {
         _ = image.unref();
     };
     matrix.free_glyphs();
-    if (matrix.font) |font| font.destroy();
     if (matrix.frame) |frame| frame.destroy();
     matrix.rain.deinit(matrix.gpa);
     matrix.subsurface.destroy();
@@ -572,7 +550,7 @@ pub fn step(matrix: *Matrix, state: State) void {
 }
 
 fn step_or_fail(matrix: *Matrix, state: State) !void {
-    try matrix.load_font(state.scale);
+    try matrix.load_glyphs(state.scale);
 
     const width: i32 = @as(i32, state.output_width) * state.scale;
     const height: i32 = @as(i32, state.output_height) * state.scale;
@@ -655,33 +633,23 @@ fn draw_cell(matrix: *Matrix, buffer: *Buffer, col: u16, row: u16, target: Cell)
     const y = @as(i32, row) * matrix.cell_height;
     buffer.clear(x, y, matrix.cell_width, matrix.cell_height);
     if (target.shade == .none) return;
-    const glyph = matrix.glyphs[target.glyph] orelse return;
+    const mask = matrix.glyphs[target.glyph] orelse return;
 
-    // The glyph stays in its cell: a cell clears only its own pixels.
-    const glyph_x = x + glyph.x;
-    const glyph_y = y + glyph.y;
-    const x0 = @max(x, glyph_x);
-    const y0 = @max(y, glyph_y);
-    const x1 = @min(x + matrix.cell_width, glyph_x + glyph.width);
-    const y1 = @min(y + matrix.cell_height, glyph_y + glyph.height);
-    if (x1 <= x0 or y1 <= y0) return;
-
-    // A color glyph (an emoji) has its own colors. Other glyphs are a mask
-    // for the color of the shade.
+    // The mask is in its cell: the glyph covers only the pixels of its cell.
     const fill = matrix.fills[@backingInt(target.shade) - 1].?;
     pixman.Image.composite32(
         .over,
-        if (glyph.color) glyph.pix else fill,
-        if (glyph.color) null else glyph.pix,
+        fill,
+        mask,
         buffer.image.?,
-        @intCast(x0 - glyph_x),
-        @intCast(y0 - glyph_y),
-        @intCast(x0 - glyph_x),
-        @intCast(y0 - glyph_y),
-        @intCast(x0),
-        @intCast(y0),
-        @intCast(x1 - x0),
-        @intCast(y1 - y0),
+        0,
+        0,
+        0,
+        0,
+        x + @as(i32, rain_glyphs.cell.glyph_x) * matrix.glyph_scale,
+        y + @as(i32, rain_glyphs.cell.glyph_y) * matrix.glyph_scale,
+        mask.getWidth(),
+        mask.getHeight(),
     );
 }
 
@@ -694,102 +662,35 @@ fn frame_listener(callback: *wl.Callback, event: wl.Callback.Event, matrix: *Mat
     }
 }
 
-/// A glyph of charset, ready to draw.
-const Glyph = struct {
-    /// The mask for the color of the shade, or the colors of a color glyph
-    /// (an emoji).
-    pix: *pixman.Image,
-    color: bool,
-    /// A mirrored glyph has its own image. Else fcft keeps the image.
-    owned: bool,
-    /// The place of the image in its cell.
-    x: i32,
-    y: i32,
-    width: i32,
-    height: i32,
-};
-
-/// The font at `scale`, its glyphs and the size of a cell. A new scale loads
-/// the font again.
-fn load_font(matrix: *Matrix, scale: i32) !void {
-    if (matrix.font != null and matrix.font_scale == scale) return;
+/// The masks of the glyphs and the size of a cell at `scale`. A new scale
+/// makes the masks again.
+fn load_glyphs(matrix: *Matrix, scale: i32) !void {
+    if (matrix.glyph_scale == scale) return;
     matrix.free_glyphs();
-    if (matrix.font) |font| font.destroy();
-    matrix.font = null;
-
-    var names = [_][*:0]const u8{ matrix.font_name.ptr, fallback_font };
-    var attributes: [16]u8 = undefined;
-    const dpi = try fmt.bufPrintSentinel(&attributes, "dpi={d}", .{96 * scale}, 0);
-    const font = try fcft.Font.fromName(&names, dpi.ptr);
-    matrix.font = font;
-    matrix.font_scale = scale;
-
-    // The cell comes from the glyphs, not from the line height of the font
-    // (a CJK font has much space between lines). As in the film, the glyphs
-    // of a column are close, and there is space between the columns.
-    var raw: [charset.len]?*const fcft.Glyph = @splat(null);
-    var advance: i32 = 1;
-    var top: i32 = 1;
-    var bottom: i32 = 0;
-    for (charset, &raw, 0..) |c, *slot, i| {
-        const glyph = font.rasterizeCharUtf32(c, .default) catch continue;
-        slot.* = glyph;
-        advance = @max(advance, glyph.advance.x);
-        // The height comes from the katakana and the digits. A symbol that
-        // is taller (for example '|') is cut at the edges of its cell.
-        if (glyph.height == 0 or i >= mirrored + 10) continue;
-        top = @max(top, glyph.y);
-        bottom = @max(bottom, glyph.height - glyph.y);
+    // A scale of the protocol is at least 1. More than 255 is not real.
+    const s: u8 = @intCast(math.clamp(scale, 1, math.maxInt(u8)));
+    for (rain_glyphs.bitmaps, &matrix.glyphs) |bitmap, *slot| {
+        const width = rain_glyphs.mask_width(s);
+        const height = rain_glyphs.mask_height(s);
+        const image = pixman.Image.createBits(.a8, @intCast(width), @intCast(height), null, 0) orelse
+            return error.OutOfMemory;
+        slot.* = image;
+        const data: [*]u8 = @ptrCast(image.getData().?);
+        const stride: usize = @intCast(image.getStride());
+        rain_glyphs.write_mask(bitmap, s, data[0 .. stride * height], stride);
     }
-    const width = advance + @divFloor(advance, 2);
-    const gap = @max(1, @divFloor(top + bottom, 8));
-    matrix.cell_width = width;
-    matrix.cell_height = top + bottom + gap;
-    const baseline = @divFloor(gap, 2) + top;
-    log.debug("rain: cells of {d}x{d} pixels", .{ width, matrix.cell_height });
-
-    for (raw, 0..) |maybe_glyph, i| {
-        const glyph = maybe_glyph orelse continue;
-        const color = glyph.pix.getFormat() == .a8r8g8b8;
-        // A glyph narrower than the cell is in the center of the cell.
-        const left = @divFloor(width - glyph.advance.x, 2);
-        var result: Glyph = .{
-            .pix = glyph.pix,
-            .color = color,
-            .owned = false,
-            .x = left + glyph.x,
-            .y = baseline - glyph.y,
-            .width = glyph.width,
-            .height = glyph.height,
-        };
-        if (i < mirrored and !color and glyph.width > 0 and glyph.height > 0) {
-            result.pix = try mirror(glyph);
-            result.owned = true;
-            result.x = left + glyph.advance.x - glyph.x - glyph.width;
-        }
-        matrix.glyphs[i] = result;
-    }
+    matrix.glyph_scale = s;
+    matrix.cell_width = @as(i32, rain_glyphs.cell.width) * s;
+    matrix.cell_height = @as(i32, rain_glyphs.cell.height) * s;
+    log.debug("rain: cells of {d}x{d} pixels", .{ matrix.cell_width, matrix.cell_height });
 }
 
 fn free_glyphs(matrix: *Matrix) void {
-    for (matrix.glyphs) |maybe_glyph| {
-        const glyph = maybe_glyph orelse continue;
-        if (glyph.owned) _ = glyph.pix.unref();
+    for (matrix.glyphs) |maybe_image| {
+        if (maybe_image) |image| _ = image.unref();
     }
     matrix.glyphs = @splat(null);
-}
-
-/// A new a8 image with the mask of `glyph`, mirrored left to right.
-fn mirror(glyph: *const fcft.Glyph) !*pixman.Image {
-    const image = pixman.Image.createBits(.a8, glyph.width, glyph.height, null, 0) orelse
-        return error.OutOfMemory;
-    pixman.Image.composite32(.src, glyph.pix, null, image, 0, 0, 0, 0, 0, 0, glyph.width, glyph.height);
-    const data: [*]u8 = @ptrCast(image.getData().?);
-    const stride: usize = @intCast(image.getStride());
-    for (0..@intCast(glyph.height)) |row| {
-        mem.reverse(u8, data[row * stride ..][0..@intCast(glyph.width)]);
-    }
-    return image;
+    matrix.glyph_scale = 0;
 }
 
 fn pixman_color(rgb: u24) pixman.Color {

@@ -14,6 +14,17 @@ which is where the issue tracker may be found and where contributions are accept
 Read-only mirrors exist on [sourcehut](https://git.sr.ht/~ifreund/waylock)
 and [github](https://github.com/ifreund/waylock).
 
+## The rain
+
+![waylock -matrix: the password prompt in front of the digital rain](doc/rain.png)
+
+This fork shows a password prompt in the center of each output, and with
+`-matrix` the digital rain of [tmatrix](https://github.com/M4444/tmatrix)
+behind it: mirrored half-width katakana, digits and some symbols. The load of
+the CPUs sets the number of drops. The glyphs of the rain are bitmaps in
+waylock, from GNU Unifont ([src/rain_glyphs.hex](src/rain_glyphs.hex)): the
+rain needs no font.
+
 ## Building
 
 Note: If you are packaging waylock for distribution, see [PACKAGING.md](PACKAGING.md).
@@ -64,3 +75,8 @@ for details.
 ## Licensing
 
 Waylock is released under the ISC License.
+
+The glyphs of the rain in [src/rain_glyphs.hex](src/rain_glyphs.hex) are from
+GNU Unifont, under the SIL Open Font License 1.1
+([src/rain_glyphs.OFL.txt](src/rain_glyphs.OFL.txt)) or GPLv2+ with the GNU
+Font Embedding Exception.

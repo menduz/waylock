@@ -205,6 +205,7 @@ test "box: a status wider than the title widens the buffer" {
 test {
     _ = @import("status_line.zig");
     _ = @import("Matrix.zig");
+    _ = @import("rain_glyphs.zig");
 }
 
 test "Position: the first position needs a commit of the parent" {

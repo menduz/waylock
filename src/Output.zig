@@ -49,7 +49,6 @@ pub fn create_surface(output: *Output) !void {
         output.matrix = @as(Matrix, undefined);
         output.matrix.?.init(
             output.lock.gpa,
-            output.lock.matrix_font,
             output.name ^ @as(u64, @truncate(@as(u96, @bitCast(std.Io.Clock.awake.now(output.lock.io).nanoseconds)))),
             output.lock.compositor.?,
             output.lock.subcompositor.?,

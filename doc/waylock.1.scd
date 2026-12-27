@@ -81,11 +81,9 @@ unlocked.
 	drops, a busy system gives many. The load is the use of all CPUs in
 	_/proc/stat_, each second. The screen keeps the *-init-color*, and
 	the box of the prompt shows the color of the state (*-input-color*,
-	*-fail-color* and the others).
-
-*-matrix-font* _name_
-	Set the font of the rain, as an fcft font name. Use a monospace font
-	with the half-width katakana. (default: Unifont:style=Regular:size=12)
+	*-fail-color* and the others). The glyphs of the rain are in
+	waylock (from GNU Unifont, 8x16 pixels, each pixel a square of the
+	scale of the output): the rain needs no font.
 
 # USAGE
 
