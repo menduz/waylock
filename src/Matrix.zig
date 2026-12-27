@@ -5,7 +5,8 @@
 //!
 //! Each output has a Matrix: a subsurface of the lock surface, below the
 //! prompt. Its buffer is transparent except for the glyphs, thus the color of
-//! the lock surface shows around them. Lock.zig has one Driver for all
+//! the lock surface shows around them. With the rain, the lock surface keeps
+//! the -init-color, and the box of the prompt shows the color of the state. Lock.zig has one Driver for all
 //! outputs: it gives the time of the next step and the load of the CPUs.
 //!
 //! Rain has the drops and the cells, without Wayland objects or fonts. Each
@@ -43,7 +44,10 @@ const sample_ns = 1000 * std.time.ns_per_ms;
 
 /// The font of the rain: a monospace font with the half-width katakana in a
 /// half-width cell, thus the katakana and the digits make even columns.
-pub const default_font = "Noto Sans Mono CJK JP:size=14";
+/// Unifont has all of them. Its glyphs have 16 pixels at 12 points and 96
+/// DPI, thus each scale gives sharp glyphs. "style=Regular" selects its
+/// OpenType file, which scales; the bitmap files have only 16 pixels.
+pub const default_font = "Unifont:style=Regular:size=12";
 const fallback_font = "monospace:size=12";
 
 /// The characters of the rain, as in the film: the half-width katakana

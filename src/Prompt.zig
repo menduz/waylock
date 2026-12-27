@@ -1,7 +1,9 @@
 //! The password prompt in the center of an output. A subsurface of the lock
 //! surface holds the text. Its buffer is transparent except for the glyphs,
-//! thus the color of the lock surface shows around them. prompt_layout.zig
-//! gives the text and the place.
+//! thus the color of the lock surface shows around them. With a background
+//! color (the rain of Matrix.zig is below), the buffer is a box in that
+//! color, with a padding around the text. prompt_layout.zig gives the text
+//! and the place.
 //!
 //! An error here must never stop the lock. Thus each error is logged, and the
 //! output then shows no prompt.
@@ -119,6 +121,8 @@ pub const State = struct {
     status: []const u32 = &.{},
     /// The status has text_color, else dim_color. Refer to status_line.zig.
     status_bright: bool = true,
+    /// The color of the box. Null gives a transparent box without padding.
+    background: ?u24 = null,
 };
 
 options: Options,
@@ -210,6 +214,7 @@ fn draw(prompt: *Prompt, state: State) !void {
         run_width(line_run),
         if (status_run) |run| @max(1, run_width(run)) else 0,
         font.height,
+        if (state.background != null) @divFloor(font.height, 2) else 0,
     );
 
     const buffer = for (&prompt.buffers) |*buffer| {
@@ -225,18 +230,23 @@ fn draw(prompt: *Prompt, state: State) !void {
         try buffer.init(prompt.shm, box.buffer_width, box.buffer_height);
     }
 
-    // Transparent: all bytes of a8r8g8b8 are 0.
-    @memset(buffer.data, 0);
+    if (state.background) |rgb| {
+        // An opaque pixel of a8r8g8b8 is 0xffRRGGBB.
+        @memset(std.mem.bytesAsSlice(u32, buffer.data), 0xff00_0000 | @as(u32, rgb));
+    } else {
+        // Transparent: all bytes of a8r8g8b8 are 0.
+        @memset(buffer.data, 0);
+    }
 
     const color = pixman_color(prompt.options.text_color);
-    try draw_run(buffer, font, title_run, &color, 0, 0);
-    try draw_run(buffer, font, line_run, &color, 0, font.height);
+    try draw_run(buffer, font, title_run, &color, box.text_x, box.text_y);
+    try draw_run(buffer, font, line_run, &color, box.text_x, box.text_y + font.height);
     if (status_run) |run| {
         const status_color = pixman_color(if (state.status_bright)
             prompt.options.text_color
         else
             prompt.options.dim_color);
-        try draw_run(buffer, font, run, &status_color, 0, 2 * font.height);
+        try draw_run(buffer, font, run, &status_color, box.text_x, box.text_y + 2 * font.height);
     }
 
     prompt.subsurface.setPosition(box.x, box.y);

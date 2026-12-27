@@ -100,6 +100,7 @@ pub fn render_prompt(output: *Output) void {
         .codepoints = output.lock.password.codepoints(),
         .status = output.lock.status.text(),
         .status_bright = output.lock.status_bright,
+        .background = output.lock.prompt_background(),
     });
 }
 
@@ -151,7 +152,7 @@ fn lock_surface_listener(
             // The commit of the new size comes first. The prompt can commit
             // the lock surface for its position, and a commit before the
             // new size would not match the configure.
-            output.attach_buffer(lock.buffers[@backingInt(lock.color)]);
+            output.attach_buffer(lock.surface_buffer());
             output.render_prompt();
         },
     }

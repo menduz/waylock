@@ -79,11 +79,13 @@ unlocked.
 	the film: mirrored half-width katakana, digits and some symbols. The
 	load of the CPUs sets the number of drops: an idle system gives few
 	drops, a busy system gives many. The load is the use of all CPUs in
-	_/proc/stat_, each second.
+	_/proc/stat_, each second. The screen keeps the *-init-color*, and
+	the box of the prompt shows the color of the state (*-input-color*,
+	*-fail-color* and the others).
 
 *-matrix-font* _name_
 	Set the font of the rain, as an fcft font name. Use a monospace font
-	with the half-width katakana. (default: Noto Sans Mono CJK JP:size=14)
+	with the half-width katakana. (default: Unifont:style=Regular:size=12)
 
 # USAGE
 

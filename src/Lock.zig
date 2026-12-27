@@ -77,6 +77,8 @@ state: enum {
 } = .initializing,
 
 color: Color = .init,
+/// The RGB of each Color, for the box of the prompt with -matrix.
+colors: [4]u24,
 
 fork_on_lock: bool,
 ready_fd: ?posix.fd_t,
@@ -121,6 +123,7 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
         .prompt_options = options.prompt,
         .matrix = options.matrix,
         .matrix_font = options.matrix_font,
+        .colors = .{ options.init_color, options.input_color, options.input_alt_color, options.fail_color },
         .pollfds = undefined,
         .display = wl.Display.connect(null) catch |err| {
             fatal("failed to connect to a wayland compositor: {s}", .{@errorName(err)});
@@ -533,15 +536,33 @@ pub fn password_changed(lock: *Lock) void {
     while (it.next()) |output| output.render_prompt();
 }
 
+/// Shows `color`: on the lock surfaces, or with -matrix in the box of each
+/// prompt. The rain is on a black screen, as in the film: with -matrix, the
+/// lock surfaces keep the init color.
 pub fn set_color(lock: *Lock, color: Color) void {
     if (lock.color == color) return;
 
     lock.color = color;
 
+    if (lock.matrix) {
+        lock.password_changed();
+        return;
+    }
     var it = lock.outputs.iterator(.forward);
     while (it.next()) |output| {
-        output.attach_buffer(lock.buffers[@backingInt(lock.color)]);
+        output.attach_buffer(lock.surface_buffer());
     }
+}
+
+/// The buffer of the lock surfaces.
+pub fn surface_buffer(lock: *const Lock) *wl.Buffer {
+    return lock.buffers[@backingInt(if (lock.matrix) Color.init else lock.color)];
+}
+
+/// The color of the box of the prompts: the current color with -matrix,
+/// else none (the box is transparent).
+pub fn prompt_background(lock: *const Lock) ?u24 {
+    return if (lock.matrix) lock.colors[@backingInt(lock.color)] else null;
 }
 
 fn fatal_oom() noreturn {
