@@ -31,6 +31,8 @@ const usage =
     \\
     \\  -font <name>               Set the fcft font of the password prompt.
     \\  -text-color 0xRRGGBB       Set the color of the password prompt.
+    \\  -matrix                    Show the rain of tmatrix; the CPU load sets it.
+    \\  -matrix-font <name>        Set the fcft font of the rain.
     \\
 ;
 
@@ -61,6 +63,8 @@ pub fn main(init: process.Init) error{ OutOfMemory, Unexpected }!void {
         .{ .name = "fail-color", .kind = .arg },
         .{ .name = "font", .kind = .arg },
         .{ .name = "text-color", .kind = .arg },
+        .{ .name = "matrix", .kind = .boolean },
+        .{ .name = "matrix-font", .kind = .arg },
     }).parse(args[1..]) catch {
         stderr.writeAll(usage) catch {};
         stderr.flush() catch process.exit(1);
@@ -101,6 +105,7 @@ pub fn main(init: process.Init) error{ OutOfMemory, Unexpected }!void {
     var options: Lock.Options = .{
         .fork_on_lock = result.flags.@"fork-on-lock",
         .ignore_empty_password = result.flags.@"ignore-empty-password",
+        .matrix = result.flags.matrix,
     };
     if (result.flags.@"ready-fd") |raw| {
         options.ready_fd = std.fmt.parseInt(posix.fd_t, raw, 10) catch {
@@ -123,6 +128,7 @@ pub fn main(init: process.Init) error{ OutOfMemory, Unexpected }!void {
     if (result.flags.@"fail-color") |raw| options.fail_color = parse_color(raw);
     if (result.flags.font) |raw| options.prompt.font = try arena.dupeSentinel(u8, raw, 0);
     if (result.flags.@"text-color") |raw| options.prompt.text_color = parse_color(raw);
+    if (result.flags.@"matrix-font") |raw| options.matrix_font = try arena.dupeSentinel(u8, raw, 0);
 
     Lock.run(io, init.gpa, options);
 }

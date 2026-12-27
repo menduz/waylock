@@ -128,6 +128,8 @@ subsurface: *wl.Subsurface,
 /// The lock surface. A commit of it applies the position of the subsurface.
 parent: *wl.Surface,
 position: layout.Position = .{},
+/// The box of the last draw. The rain of Matrix.zig does not show in it.
+box: ?layout.Box = null,
 font: ?*fcft.Font = null,
 font_scale: i32 = 0,
 buffers: [2]Buffer,
@@ -247,6 +249,7 @@ fn draw(prompt: *Prompt, state: State) !void {
     // The compositor applies a new position at the next commit of the lock
     // surface. Refer to layout.Position.
     if (prompt.position.set(box.x, box.y)) prompt.parent.commit();
+    prompt.box = box;
 }
 
 /// The font at `scale`. A new scale loads the font again.

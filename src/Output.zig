@@ -13,6 +13,7 @@ const ext = wayland.client.ext;
 
 const Lock = @import("Lock.zig");
 const Prompt = @import("Prompt.zig");
+const Matrix = @import("Matrix.zig");
 
 lock: *Lock,
 name: u32,
@@ -21,6 +22,8 @@ surface: ?*wl.Surface = null,
 viewport: ?*wp.Viewport = null,
 lock_surface: ?*ext.SessionLockSurfaceV1 = null,
 prompt: ?Prompt = null,
+/// The rain below the prompt, with -matrix.
+matrix: ?Matrix = null,
 /// The scale of wl_output. The prompt draws its text at this scale.
 scale: i32 = 1,
 
@@ -40,6 +43,24 @@ pub fn create_surface(output: *Output) !void {
     output.lock_surface = lock_surface;
 
     output.viewport = try output.lock.viewporter.?.getViewport(surface);
+
+    // Before the prompt, thus the rain is below the prompt.
+    if (output.lock.matrix) {
+        output.matrix = @as(Matrix, undefined);
+        output.matrix.?.init(
+            output.lock.gpa,
+            output.lock.matrix_font,
+            output.name ^ @as(u64, @truncate(@as(u96, @bitCast(std.Io.Clock.awake.now(output.lock.io).nanoseconds)))),
+            output.lock.compositor.?,
+            output.lock.subcompositor.?,
+            output.lock.shm.?,
+            surface,
+        ) catch |err| {
+            // The lock works without the rain.
+            log.err("failed to create the rain: {s}", .{@errorName(err)});
+            output.matrix = null;
+        };
+    }
 
     output.prompt = @as(Prompt, undefined);
     output.prompt.?.init(
@@ -82,9 +103,31 @@ pub fn render_prompt(output: *Output) void {
     });
 }
 
+/// Does `steps` steps of the rain and draws it. It does nothing before the
+/// first configure.
+pub fn step_matrix(output: *Output, load: f32, steps: u32) void {
+    if (!output.configured) return;
+    const matrix = &(output.matrix orelse return);
+    const box = if (output.prompt) |prompt| prompt.box else null;
+    matrix.step(.{
+        .output_width = output.width,
+        .output_height = output.height,
+        .scale = output.scale,
+        .load = load,
+        .steps = steps,
+        .keep_clear = if (box) |b| .{
+            .x = b.x,
+            .y = b.y,
+            .width = @divFloor(b.buffer_width + output.scale - 1, output.scale),
+            .height = @divFloor(b.buffer_height + output.scale - 1, output.scale),
+        } else null,
+    });
+}
+
 pub fn destroy(output: *Output) void {
     output.wl_output.release();
     if (output.prompt) |*prompt| prompt.deinit();
+    if (output.matrix) |*matrix| matrix.deinit();
     if (output.viewport) |viewport| viewport.destroy();
     if (output.lock_surface) |lock_surface| lock_surface.destroy();
     if (output.surface) |surface| surface.destroy();

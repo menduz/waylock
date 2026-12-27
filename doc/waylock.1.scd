@@ -74,6 +74,17 @@ unlocked.
 *-text-color* _0xRRGGBB_
 	Set the color of the password prompt. (default: 0xffffff)
 
+*-matrix*
+	Show the digital rain of tmatrix behind the prompt, in the glyphs of
+	the film: mirrored half-width katakana, digits and some symbols. The
+	load of the CPUs sets the number of drops: an idle system gives few
+	drops, a busy system gives many. The load is the use of all CPUs in
+	_/proc/stat_, each second.
+
+*-matrix-font* _name_
+	Set the font of the rain, as an fcft font name. Use a monospace font
+	with the half-width katakana. (default: Noto Sans Mono CJK JP:size=14)
+
 # USAGE
 
 Waylock shows a prompt in the center of each output: the line "Locked.

@@ -26,6 +26,7 @@ const Seat = @import("Seat.zig");
 const PasswordBuffer = @import("PasswordBuffer.zig");
 const Prompt = @import("Prompt.zig");
 const status_line = @import("status_line.zig");
+const Matrix = @import("Matrix.zig");
 
 pub const Color = enum {
     init,
@@ -45,6 +46,9 @@ pub const Options = struct {
     input_alt_color: u24 = 0x6c71c4,
     fail_color: u24 = 0xdc322f,
     prompt: Prompt.Options = .{},
+    /// The rain of tmatrix behind the prompt. Refer to Matrix.zig.
+    matrix: bool = false,
+    matrix_font: [:0]const u8 = Matrix.default_font,
 
     fn rgb(options: Options, color: Color) u24 {
         return switch (color) {
@@ -78,6 +82,10 @@ fork_on_lock: bool,
 ready_fd: ?posix.fd_t,
 ignore_empty_password: bool,
 prompt_options: Prompt.Options,
+matrix: bool,
+matrix_font: [:0]const u8,
+/// The steps of the rain and the load of the CPUs, with -matrix.
+matrix_driver: Matrix.Driver = .{},
 
 pollfds: [3]posix.pollfd,
 
@@ -111,6 +119,8 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
         .ready_fd = options.ready_fd,
         .ignore_empty_password = options.ignore_empty_password,
         .prompt_options = options.prompt,
+        .matrix = options.matrix,
+        .matrix_font = options.matrix_font,
         .pollfds = undefined,
         .display = wl.Display.connect(null) catch |err| {
             fatal("failed to connect to a wayland compositor: {s}", .{@errorName(err)});
@@ -199,10 +209,16 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
         lock.flush_wayland_and_prepare_read();
 
         // While a status shows, poll() returns at each change of its color.
-        const timeout: i32 = if (lock.status.text().len > 0)
-            status_line.ms_to_next_change(Io.Clock.awake.now(lock.io).nanoseconds)
+        // With -matrix, poll() returns at each step of the rain.
+        const now = Io.Clock.awake.now(lock.io).nanoseconds;
+        var timeout: i32 = if (lock.status.text().len > 0)
+            status_line.ms_to_next_change(now)
         else
             -1;
+        if (lock.matrix) {
+            const matrix_timeout = lock.matrix_driver.timeout(now);
+            timeout = if (timeout < 0) matrix_timeout else @min(timeout, matrix_timeout);
+        }
         _ = posix.poll(&lock.pollfds, timeout) catch |err| {
             fatal("poll() failed: {s}", .{@errorName(err)});
         };
@@ -218,6 +234,7 @@ pub fn run(io: Io, gpa: mem.Allocator, options: Options) void {
 
         if (lock.pollfds[poll_status].revents != 0) lock.read_status(&lock.pollfds[poll_status]);
         lock.blink_status();
+        lock.step_matrix();
 
         if (lock.pollfds[poll_auth].revents & posix.POLL.IN != 0) {
             var byte: [1]u8 = undefined;
@@ -494,6 +511,15 @@ fn blink_status(lock: *Lock) void {
     if (bright == lock.status_bright) return;
     lock.status_bright = bright;
     lock.password_changed();
+}
+
+/// Does the steps of the rain that are due, on each output.
+fn step_matrix(lock: *Lock) void {
+    if (!lock.matrix) return;
+    const steps = lock.matrix_driver.tick(Io.Clock.awake.now(lock.io).nanoseconds);
+    if (steps == 0) return;
+    var it = lock.outputs.iterator(.forward);
+    while (it.next()) |output| output.step_matrix(lock.matrix_driver.load, steps);
 }
 
 fn status_changed(lock: *Lock) void {

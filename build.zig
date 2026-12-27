@@ -121,6 +121,11 @@ pub fn build(b: *Build) !void {
             .optimize = optimize,
         }),
     });
+    // Matrix.zig has the rain and its tests beside the subsurface. The tests
+    // use no Wayland object or font, thus they need the modules only.
+    tests.root_module.addImport("wayland", wayland);
+    tests.root_module.addImport("pixman", pixman);
+    tests.root_module.addImport("fcft", fcft);
     const test_step = b.step("test", "Run the tests");
     test_step.dependOn(&b.addRunArtifact(tests).step);
 }
